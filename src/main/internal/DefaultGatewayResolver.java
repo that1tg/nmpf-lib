@@ -174,9 +174,22 @@ final class DefaultGatewayResolver {
         Map<String,GatewayRoute> map=new LinkedHashMap<String,GatewayRoute>();
         for (GatewayRoute r:routes) {
             String key=r.gateway.getHostAddress()+"|"+(r.local==null ? "" : r.local.getHostAddress());
-            map.putIfAbsent(key,r);
+            if (!map.containsKey(key)) map.put(key,r);
         }
         return new ArrayList<GatewayRoute>(map.values());
+    }
+
+    private static boolean waitFor(Process process,long timeout) throws InterruptedException {
+        long deadline=System.nanoTime()+TimeUnit.MILLISECONDS.toNanos(timeout);
+        while (true) {
+            try {
+                process.exitValue();
+                return true;
+            } catch (IllegalThreadStateException running) {
+                if (System.nanoTime()>=deadline) return false;
+                Thread.sleep(10L);
+            }
+        }
     }
 
     static String run(String[] command,int timeout) {
@@ -186,9 +199,9 @@ final class DefaultGatewayResolver {
             if (Thread.currentThread().isInterrupted()) return "";
             output=File.createTempFile("nmpf-route-", ".txt");
             p=new ProcessBuilder(command).redirectErrorStream(true).redirectOutput(output).start();
-            if (!p.waitFor(timeout,TimeUnit.MILLISECONDS)) {
+            if (!waitFor(p,timeout)) {
                 p.destroyForcibly();
-                p.waitFor(250,TimeUnit.MILLISECONDS);
+                waitFor(p,250);
                 return "";
             }
             if (output.length()>1048576L) return "";
@@ -196,7 +209,7 @@ final class DefaultGatewayResolver {
         } catch (InterruptedException e) {
             if (p!=null) {
                 p.destroyForcibly();
-                try { p.waitFor(250,TimeUnit.MILLISECONDS); }
+                try { waitFor(p,250); }
                 catch (InterruptedException ignored) {}
             }
             Thread.currentThread().interrupt();
