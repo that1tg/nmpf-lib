@@ -23,25 +23,27 @@ public final class NmpfClient {
         return GatewayDiscovery.discover(timeout,gateway);
     }
 
-    /** Tries UPnP, PCP, then NAT-PMP. */
+    /** Ordered fallback used whenever automatic protocol selection is requested. */
+    public static MappingProtocol[] automaticProtocolOrder() {
+        return new MappingProtocol[] {
+                MappingProtocol.UPNP_IGD, MappingProtocol.NAT_PMP, MappingProtocol.PCP
+        };
+    }
+
+    /** Tries UPnP first, then NAT-PMP, then PCP. */
     public PortMappingResult map(PortMappingRequest request) throws NmpfException {
         check(request);
-        NmpfException failure;
-        try { return mapWithProtocol(request,MappingProtocol.UPNP_IGD); }
-        catch (NmpfException e) { failure=e; checkInterrupted(e); }
-
-        if (gateway!=null) {
-            for (MappingProtocol p:new MappingProtocol[] {MappingProtocol.PCP,MappingProtocol.NAT_PMP})
-                try { return mapOn(request,p,gateway); }
-                catch (NmpfException e) { failure.addSuppressed(e); checkInterrupted(e); }
-        } else try {
-            List<GatewayInfo> found=discoverGateways();
-            for (MappingProtocol p:new MappingProtocol[] {MappingProtocol.PCP,MappingProtocol.NAT_PMP})
-                for (GatewayInfo g:found) if (g.supports(p))
-                    try { return mapOn(request,p,g.getGatewayAddress()); }
-                    catch (NmpfException e) { failure.addSuppressed(e); checkInterrupted(e); }
-        } catch (NmpfException e) { failure.addSuppressed(e); checkInterrupted(e); }
-        throw new NmpfException("No mapping protocol succeeded",failure);
+        NmpfException failure = null;
+        for (MappingProtocol protocol : automaticProtocolOrder()) {
+            try {
+                return mapWithProtocol(request, protocol);
+            } catch (NmpfException error) {
+                if (failure == null) failure = error;
+                else failure.addSuppressed(error);
+                checkInterrupted(error);
+            }
+        }
+        throw new NmpfException("No mapping protocol succeeded", failure);
     }
 
     public PortMappingResult mapWithProtocol(PortMappingRequest request,MappingProtocol protocol)
